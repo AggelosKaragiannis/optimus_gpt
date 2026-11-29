@@ -1,0 +1,21 @@
+# Virtual environment
+venv/
+.venv/
+
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Model checkpoints / training artifacts
+*.pt
+*.pth
+*.ckpt
+runs/
+logs/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# OS / editor cruft
+.DS_Store
+*.swp
