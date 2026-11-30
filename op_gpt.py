@@ -3,7 +3,7 @@ import torch.nn as nn
 from torch.nn import functional as F
 
 # hyperparameters
-batch_size = 4 # how many independent sequences will we process in parallel
+batch_size = 32 # how many independent sequences will we process in parallel
 block_size = 8 # The maximum context length for predictions
 max_iters = 3000
 eval_interval = 300
@@ -68,8 +68,6 @@ def get_batch(split:str):
 
     return x,y
 
-x_batch, y_batch = get_batch("train")
-
 class BigramLanguageModel(nn.Module):
 
     def __init__(self, vocab_size):
@@ -105,11 +103,22 @@ class BigramLanguageModel(nn.Module):
         return idx
         
 model = BigramLanguageModel(vocab_size)
-logits, loss = model(x_batch, y_batch)
-print(logits.shape)
-print(loss)
+
+optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
+for steps in range(10000):
+
+    # sample a batch of data and targets
+    x_batch, y_batch = get_batch("train")
+
+    # evaluate the loss 
+    logits, loss = model(x_batch, y_batch)
+    optimizer.zero_grad(set_to_none=True)
+    loss.backward()
+    optimizer.step()
+
+print(loss.item())
 
 idx = torch.zeros((1,1), dtype=torch.long) # create a new 1x1 tensor containing a new line character as the first input
-undecoded_out = model.generate(idx,max_new_tokens=100)[0].tolist()
+undecoded_out = model.generate(idx,max_new_tokens=500)[0].tolist()
 decoded_out = decode(undecoded_out)
 print(decoded_out)
