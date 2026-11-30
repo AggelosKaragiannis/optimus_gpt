@@ -68,16 +68,48 @@ def get_batch(split:str):
 
     return x,y
 
+x_batch, y_batch = get_batch("train")
+
 class BigramLanguageModel(nn.Module):
 
     def __init__(self, vocab_size):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
 
-        def forward(self, idx, targets):
+    def forward(self, idx, targets=None):
 
-            #idx and targets are both (B,T) tensor of integers
-            logits = self.token_embedding_table(idx) # (B,T,C)
+        # idx and targets are both (B,T) tensor of integers
+        logits = self.token_embedding_table(idx) # (B,T,C)
 
-            return logits
+        if targets is None:
+            loss = None
+        else:
+            B, T, C = logits.shape
+            logits = logits.view(B*T,C)
+            targets = targets.view(B*T)
+            loss = F.cross_entropy(logits,targets)
+
+        return logits, loss
+    
+    def generate(self, idx, max_new_tokens):
+        # idx is a (B,T) array
+        for _ in range(max_new_tokens):
+            # get the predictions
+            logits, loss = self(idx) # logits become (B,T,C). Since no targets where given for comparison loss becomes None
+            # focus on the last time step since that is the next token prediction
+            logits = logits[:,-1,:] # logits become (B,C)
+            probs = F.softmax(logits, dim=-1) # get probabilities
+            idx_next = torch.multinomial(probs, num_samples=1) # get one sample (B,1)
+            idx = torch.cat((idx,idx_next), dim=1) #becomes (B,T+1)
+
+        return idx
         
+model = BigramLanguageModel(vocab_size)
+logits, loss = model(x_batch, y_batch)
+print(logits.shape)
+print(loss)
+
+idx = torch.zeros((1,1), dtype=torch.long) # create a new 1x1 tensor containing a new line character as the first input
+undecoded_out = model.generate(idx,max_new_tokens=100)[0].tolist()
+decoded_out = decode(undecoded_out)
+print(decoded_out)
