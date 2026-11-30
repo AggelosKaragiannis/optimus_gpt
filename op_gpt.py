@@ -5,7 +5,7 @@ from torch.nn import functional as F
 # hyperparameters
 batch_size = 32 # how many independent sequences will we process in parallel
 block_size = 8 # The maximum context length for predictions
-max_iters = 3000
+max_iters = 3000 # training steps
 eval_interval = 300
 learning_rate = 1e-2
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
@@ -65,8 +65,23 @@ def get_batch(split:str):
     ix = torch.randint(len(data) - block_size, (batch_size,)) # Create batch_size random offsets of block_size from dataset
     x = torch.stack([data[i:i+block_size] for i in ix]) # Stack each block_size row into a single input tensor
     y = torch.stack([data[i+1:i+block_size+1] for i in ix]) # Stack each block_size row shifted by one into a single output tensor
+    x,y = x.to(device), y.to(device) # load data into gpu
 
     return x,y
+
+@torch.no_grad()
+def estimate_loss():
+    out = {}
+    model.eval()
+    for split in ["train", "validation"]:
+        losses = torch.zeros(eval_iters)
+        for k in range(eval_iters):
+            x, y = get_batch(split)
+            logits, loss = model(x, y)
+            losses[k] = loss.item()
+        out[split] = losses.mean()
+    model.train()
+    return out
 
 class BigramLanguageModel(nn.Module):
 
@@ -103,10 +118,17 @@ class BigramLanguageModel(nn.Module):
         return idx
         
 model = BigramLanguageModel(vocab_size)
+m = model.to(device)
 
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
-for steps in range(10000):
 
+for iter in range(max_iters):
+
+    # every time / eval_intervals is a perfect division calculate the losses
+    if iter % eval_interval == 0:
+        losses = estimate_loss()
+        print(f"step {iter}: train loss {losses["train"]:.4f}, validation loss {losses["validation"]:.4f}")
+    
     # sample a batch of data and targets
     x_batch, y_batch = get_batch("train")
 
@@ -116,9 +138,7 @@ for steps in range(10000):
     loss.backward()
     optimizer.step()
 
-print(loss.item())
-
-idx = torch.zeros((1,1), dtype=torch.long) # create a new 1x1 tensor containing a new line character as the first input
+idx = torch.zeros((1,1), dtype=torch.long, device=device) # create a new 1x1 tensor containing a new line character as the first input
 undecoded_out = model.generate(idx,max_new_tokens=500)[0].tolist()
 decoded_out = decode(undecoded_out)
 print(decoded_out)
