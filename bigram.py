@@ -10,6 +10,7 @@ steps_between_evals = 300 # run evaluation after N training steps
 learning_rate = 1e-2
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 batches_per_eval = 200 # amount of batches to average per evaluation
+embd_dim = 32 # embedding dimension
 
 torch.manual_seed(1337)
 
@@ -85,14 +86,16 @@ def estimate_loss():
 
 class BigramLanguageModel(nn.Module):
 
-    def __init__(self, vocab_size):
+    def __init__(self):
         super().__init__()
-        self.token_embedding_table = nn.Embedding(vocab_size, vocab_size)
+        self.token_embedding_table = nn.Embedding(vocab_size, embd_dim)
+        self.lm_head = nn.Linear(embd_dim, vocab_size)
 
     def forward(self, idx, targets=None):
 
         # idx and targets are both (B,T) tensor of integers
-        logits = self.token_embedding_table(idx) # (B,T,C)
+        token_embd = self.token_embedding_table(idx) # (B,T,C)
+        logits = self.lm_head(token_embd)
 
         if targets is None:
             loss = None
@@ -117,7 +120,7 @@ class BigramLanguageModel(nn.Module):
 
         return idx
         
-model = BigramLanguageModel(vocab_size)
+model = BigramLanguageModel()
 model.to(device)
 
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
