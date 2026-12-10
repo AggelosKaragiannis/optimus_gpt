@@ -89,13 +89,17 @@ class BigramLanguageModel(nn.Module):
     def __init__(self):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, embd_dim)
+        self.pos_embedding_table = nn.Embedding(block_size,embd_dim)
         self.lm_head = nn.Linear(embd_dim, vocab_size)
 
     def forward(self, idx, targets=None):
+        B, T = idx.shape # extract number of positional tokens in current context window and 
 
-        # idx and targets are both (B,T) tensor of integers
-        token_embd = self.token_embedding_table(idx) # (B,T,C)
-        logits = self.lm_head(token_embd)
+        # idx is (B,T) a tensor of integers
+        token_embd = self.token_embedding_table(idx) # (B,T,embd_dim)
+        pos_embd = self.pos_embedding_table(torch.arange(T, device=device))
+        final_embd = token_embd + pos_embd
+        logits = self.lm_head(final_embd) # (B,T,vocab_size)
 
         if targets is None:
             loss = None
