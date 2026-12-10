@@ -114,8 +114,9 @@ class BigramLanguageModel(nn.Module):
     def generate(self, idx, max_new_tokens):
         # idx is a (B,T) array
         for _ in range(max_new_tokens):
+            idx_crop = idx[:,-block_size:]
             # get the predictions
-            logits, loss = self(idx) # logits become (B,T,C). Since no targets where given for comparison loss becomes None
+            logits, loss = self(idx_crop) # logits become (B,T,C). Since no targets where given for comparison loss becomes None
             # focus on the last time step since that is the next token prediction
             logits = logits[:,-1,:] # logits become (B,C)
             probs = F.softmax(logits, dim=-1) # get probabilities
