@@ -47,7 +47,7 @@ def decode(list:list[int]) -> str:
 
 data = torch.tensor(encode(text), dtype=torch.long) # wrap encoded text into a tensor
 
-# Split the data into training and validation to be able wro
+# Split the data into training and validation to be able
 # to confirm if the model can generate Shakespeare-like text.
 # Keep 90% of the data for training and the rest for validation
 
@@ -84,6 +84,37 @@ def estimate_loss():
     model.train()
     return out
 
+class Head(nn.Module):
+    """One self-attention head"""
+
+    def __init__(self, head_size:int):
+        super().__init__()
+        # Linear transformations without bias are used to perform multiplication with the Wk, Wq, Wv matrices and the
+        # final token embeddings and create the key, query and value vectors used for attention.
+        self.key = nn.Linear(embd_dim, head_size, bias=False)
+        self.query = nn.Linear(embd_dim, head_size, bias=False)
+        self.value = nn.Linear(embd_dim, head_size, bias=False)
+        # Create lower triangular matrix and fill it with the value of 1
+        self.register_buffer('tril',torch.tril(torch.ones(block_size,block_size)))
+
+        def forward(self, input):
+            B,T,C = input.shape
+            k = self.key(input) # (B,T,head_size)
+            q = self.query(input) # (B,T,head_size)
+            # Compute the affinities - attention scores
+            att_scores = q @ k.transpose(-2,-1) * C**-0.5 # (B,T,C) @ (B,C,T) = (B,T,T), C being the embedding dimension
+            # Employ casual masking. Elements from att_scores that are in positions where the mask is True (the positions
+            # where the elements of tril are 0, which in this case are the elements of the upper triangular portion) are
+            # replaced with negative infinity. This way, after the application of softmax zero weight is applied to the 
+            # future tokens so that they do not pass information to the past tokens and influence the predicitions. Also
+            # called look-ahead masking or autoregressive masking
+            att_scores = att_scores.masked_fill(self.tril[:T,:T] == 0, float('-inf'))
+            att_scores = F.softmax(att_scores, dim=-1) # (B,T,T)
+            v = self.value(input) # (B,T,C)
+            out = att_scores @ v # (B,T,T) @ (B,T,C) = (B,T,C)
+
+            return out
+
 class BigramLanguageModel(nn.Module):
 
     def __init__(self):
@@ -93,7 +124,7 @@ class BigramLanguageModel(nn.Module):
         self.lm_head = nn.Linear(embd_dim, vocab_size)
 
     def forward(self, idx, targets=None):
-        B, T = idx.shape # extract number of positional tokens in current context window and 
+        B, T = idx.shape # extract number of positional tokens in current context window 
 
         # idx is (B,T) a tensor of integers
         token_embd = self.token_embedding_table(idx) # (B,T,embd_dim)
