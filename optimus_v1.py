@@ -105,6 +105,7 @@ class Head(nn.Module):
         q = self.query(input) # (B,T,head_size)
         # Compute the affinities - attention scores
         att_scores = q @ k.transpose(-2,-1) * C**-0.5 # (B,T,C) @ (B,C,T) = (B,T,T), C being the head dimension
+        
         # Employ casual masking. Elements from att_scores that are in positions where the mask is True (the positions
         # where the elements of tril are 0, which in this case are the elements of the upper triangular portion) are
         # replaced with negative infinity. This way, after the application of softmax zero weight is applied to the 
@@ -138,11 +139,12 @@ class Block(nn.Module):
         head_size = embd_dim//head_num
         self.self_attention = MultiHeadAttention(head_num, head_size)
         self.feedforward = FeedForward(embd_dim)
-
+        self.ln1 = nn.LayerNorm(embd_dim)
+        self.ln2 = nn.LayerNorm(embd_dim)
     def forward(self,x):
         # x + ... is a residual connection
-        x = x + self.self_attention(x)
-        x = x + self.feedforward(x)
+        x = x + self.self_attention(self.ln1(x))
+        x = x + self.feedforward(self.ln2(x))
 
         return x
         
@@ -175,6 +177,7 @@ class GPTLanguageModel(nn.Module):
             Block(embd_dim, 4),
             Block(embd_dim, 4),
             Block(embd_dim, 4),
+            nn.LayerNorm(embd_dim),
         )
         self.lm_head = nn.Linear(embd_dim,vocab_size)
 
