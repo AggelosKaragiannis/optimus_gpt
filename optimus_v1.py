@@ -117,25 +117,66 @@ class Head(nn.Module):
 
         return out
     
+class FeedForward(nn.Module):
+    """Simple multilayer perceptron"""
+
+    def __init__(self,embd_dim):
+        super().__init__()
+        self.net = nn.Sequential(
+            nn.Linear(embd_dim,4*embd_dim),
+            nn.ReLU(),
+            nn.Linear(4*embd_dim,embd_dim)
+        )
+    def forward(self,x):
+        return self.net(x)
+    
+class Block(nn.Module):
+    """Transformer block: self-attention followed by MLP"""
+
+    def __init__(self, embd_dim, head_num):
+        super().__init__()
+        head_size = embd_dim//head_num
+        self.self_attention = MultiHeadAttention(head_num, head_size)
+        self.feedforward = FeedForward(embd_dim)
+
+    def forward(self,x):
+        # x + ... is a residual connection
+        x = x + self.self_attention(x)
+        x = x + self.feedforward(x)
+
+        return x
+        
+
 class MultiHeadAttention(nn.Module):
             """parallel self-attention heads"""
 
             def __init__(self,num_heads,head_size):
                 super().__init__()
                 self.heads = nn.ModuleList(Head(head_size) for _ in range(num_heads))
-
+                self.projection = nn.Linear(embd_dim,embd_dim)
             def forward(self,x):
-                return torch.cat([head(x) for head in self.heads], dim=-1)
+                # Each head receives the same input but independently computes its own attention output. 
+                # By concatenating the resulting vectors from all attention heads we get a vector with 
+                # the same dimentionality as the original vector. However, the resulting vector is not
+                # a representation but its components are different representations concatenated. The 
+                # projection linear tranformation allows the model to learn how to combine the different 
+                # attention perspectives into a unified representation.
+                out = torch.cat([head(x) for head in self.heads], dim=-1)
+                out = self.projection(out)
+                return out
 
-
-class BigramLanguageModel(nn.Module):
+class GPTLanguageModel(nn.Module):
 
     def __init__(self):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, embd_dim)
         self.pos_embedding_table = nn.Embedding(block_size,embd_dim)
-        self.self_attention_heads = MultiHeadAttention(attention_heads,embd_dim//attention_heads)
-        self.lm_head = nn.Linear(embd_dim, vocab_size)
+        self.blocks = nn.Sequential(
+            Block(embd_dim, 4),
+            Block(embd_dim, 4),
+            Block(embd_dim, 4),
+        )
+        self.lm_head = nn.Linear(embd_dim,vocab_size)
 
     def forward(self, idx, targets=None):
         B, T = idx.shape # extract number of positional tokens in current context window 
@@ -144,7 +185,7 @@ class BigramLanguageModel(nn.Module):
         token_embd = self.token_embedding_table(idx) # (B,T,embd_dim)
         pos_embd = self.pos_embedding_table(torch.arange(T, device=device))
         final_embd = token_embd + pos_embd
-        final_embd = self.self_attention_heads(final_embd) # Apply one head of self-attention
+        final_embd = self.blocks(final_embd)
         logits = self.lm_head(final_embd) # (B,T,vocab_size)
 
         if targets is None:
@@ -171,7 +212,7 @@ class BigramLanguageModel(nn.Module):
 
         return idx
         
-model = BigramLanguageModel()
+model = GPTLanguageModel()
 model.to(device)
 
 optimizer = torch.optim.AdamW(model.parameters(), lr=learning_rate)
