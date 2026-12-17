@@ -3,15 +3,17 @@ import torch.nn as nn
 from torch.nn import functional as F
 
 # hyperparameters
-batch_size = 32 # how many independent sequences will we process in parallel
-block_size = 8 # The maximum context length for predictions
-train_steps = 5000 
-steps_between_evals = 300 # run evaluation after N training steps
-learning_rate = 1e-3
+batch_size = 64 # how many independent sequences will we process in parallel
+block_size = 256 # The maximum context length for predictions
+train_steps = 6000 
+steps_between_evals = 500 # run evaluation after N training steps
+learning_rate = 3e-4
 device = 'cuda' if torch.cuda.is_available() else 'cpu'
 batches_per_eval = 200 # amount of batches to average per evaluation
-embd_dim = 32 # embedding dimension
-attention_heads = 4
+embd_dim = 384 # embedding dimension
+num_heads = 6 # number of heads (64 dimensional head)
+num_layer = 6 # number of blocks to be stacked
+dropout = 0.2
 
 torch.manual_seed(1337)
 
@@ -97,6 +99,7 @@ class Head(nn.Module):
         self.value = nn.Linear(embd_dim, head_size, bias=False)
         # Create lower triangular matrix and fill it with the value of 1
         self.register_buffer('tril',torch.tril(torch.ones(block_size,block_size)))
+        self.dropout = nn.Dropout(dropout)
 
         
     def forward(self, input):
@@ -113,6 +116,7 @@ class Head(nn.Module):
         # called look-ahead masking or autoregressive masking.
         att_scores = att_scores.masked_fill(self.tril[:T,:T] == 0, float('-inf')) # type: ignore
         att_scores = F.softmax(att_scores, dim=-1) # (B,T,T)
+        att_scores = self.dropout(att_scores)
         v = self.value(input) # (B,T,C)
         out = att_scores @ v # (B,T,T) @ (B,T,C) = (B,T,C)
 
@@ -126,7 +130,8 @@ class FeedForward(nn.Module):
         self.net = nn.Sequential(
             nn.Linear(embd_dim,4*embd_dim),
             nn.ReLU(),
-            nn.Linear(4*embd_dim,embd_dim)
+            nn.Linear(4*embd_dim,embd_dim),
+            nn.Dropout(dropout)
         )
     def forward(self,x):
         return self.net(x)
@@ -156,6 +161,8 @@ class MultiHeadAttention(nn.Module):
                 super().__init__()
                 self.heads = nn.ModuleList(Head(head_size) for _ in range(num_heads))
                 self.projection = nn.Linear(embd_dim,embd_dim)
+                self.dropout = nn.Dropout(dropout)
+
             def forward(self,x):
                 # Each head receives the same input but independently computes its own attention output. 
                 # By concatenating the resulting vectors from all attention heads we get a vector with 
@@ -165,6 +172,7 @@ class MultiHeadAttention(nn.Module):
                 # attention perspectives into a unified representation.
                 out = torch.cat([head(x) for head in self.heads], dim=-1)
                 out = self.projection(out)
+                out = self.dropout(out)
                 return out
 
 class GPTLanguageModel(nn.Module):
@@ -173,12 +181,8 @@ class GPTLanguageModel(nn.Module):
         super().__init__()
         self.token_embedding_table = nn.Embedding(vocab_size, embd_dim)
         self.pos_embedding_table = nn.Embedding(block_size,embd_dim)
-        self.blocks = nn.Sequential(
-            Block(embd_dim, 4),
-            Block(embd_dim, 4),
-            Block(embd_dim, 4),
-            nn.LayerNorm(embd_dim),
-        )
+        self.blocks = nn.Sequential(*[Block(embd_dim, num_heads) for _ in range(num_layer)])
+        self.ln_final = nn.LayerNorm(embd_dim)
         self.lm_head = nn.Linear(embd_dim,vocab_size)
 
     def forward(self, idx, targets=None):
@@ -189,6 +193,7 @@ class GPTLanguageModel(nn.Module):
         pos_embd = self.pos_embedding_table(torch.arange(T, device=device))
         final_embd = token_embd + pos_embd
         final_embd = self.blocks(final_embd)
+        final_embd = self.ln_final(final_embd)
         logits = self.lm_head(final_embd) # (B,T,vocab_size)
 
         if targets is None:
@@ -236,6 +241,6 @@ for iter in range(train_steps):
     optimizer.step()
 
 idx = torch.zeros((1,1), dtype=torch.long, device=device) # create a new 1x1 tensor containing a new line character as the first input
-undecoded_out = model.generate(idx,max_new_tokens=500)[0].tolist()
+undecoded_out = model.generate(idx,max_new_tokens=1000)[0].tolist()
 decoded_out = decode(undecoded_out)
 print(decoded_out)
